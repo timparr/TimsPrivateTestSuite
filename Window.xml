@@ -1,0 +1,28 @@
+<GuiXml>
+    <Controls>
+        <TopLevelControl name="TimsPrivateTestSuiteWindow" hidden="true" movable="true" mouseEnabled="true" clampedToScreen="true">
+            <Dimensions x="480" y="220" />
+            <Anchor point="CENTER" relativeTo="GuiRoot" relativePoint="CENTER" />
+            <Controls>
+                <Texture name="$(parent)Background" layer="BACKGROUND" level="-2" color="141414">
+                    <AnchorFill />
+                </Texture>
+                <Backdrop name="$(parent)Backdrop" inherits="ZO_DefaultBackdrop" />
+                <Label name="$(parent)Title" font="ZoFontHeader3" text="Tim's Private Test Suite">
+                    <Anchor point="TOPLEFT" offsetX="18" offsetY="14" />
+                </Label>
+                <Button name="$(parent)Close" inherits="ZO_CloseButton">
+                    <Anchor point="TOPRIGHT" offsetX="-12" offsetY="12" />
+                </Button>
+                <Button name="$(parent)Picker" inherits="ZO_DefaultTextButton" text="Test icon picker">
+                    <Dimensions x="180" y="32" />
+                    <Anchor point="TOPLEFT" relativeTo="$(parent)Title" relativePoint="BOTTOMLEFT" offsetY="18" />
+                </Button>
+                <Label name="$(parent)Result" font="ZoFontGame" wrapMode="TEXT_WRAP_MODE_WORD">
+                    <Dimensions x="440" y="90" />
+                    <Anchor point="TOPLEFT" relativeTo="$(parent)Picker" relativePoint="BOTTOMLEFT" offsetY="12" />
+                </Label>
+            </Controls>
+        </TopLevelControl>
+    </Controls>
+</GuiXml>

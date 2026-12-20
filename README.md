@@ -28,12 +28,11 @@ submitted content while you check presentation. Run repeats the current check;
 Pass or Fail records your observation, with optional feedback. If the panel
 reports `Rate limit hit`, rerun after the limiter resets.
 
-Action tests start automatically. Switch to cursor mode to enter feedback and
-select Fail if you cannot complete an action. A visible compact view returns
-to the full panel when the run finishes; a closed panel stays closed. ReloadUI
-saves the latest report for inspection. An interrupted run is not reported as
-a pass. ESO saves variables at reload/logout, so a crash can leave an older
-report.
+The picker question asks for a manual Pass/Fail; note any issues on a failure.
+It does not open or operate the picker. A visible compact view returns to the
+full panel when the run finishes; a closed panel stays closed. ReloadUI saves
+the latest report for inspection. An interrupted run is not reported as a
+pass. ESO saves variables at reload/logout, so a crash can leave an older report.
 
 Finished asks for confirmation, enables Addon Selector and LibScrollableMenu,
 reloads the UI and logs out. Configure an Addon Selector logout pack for the

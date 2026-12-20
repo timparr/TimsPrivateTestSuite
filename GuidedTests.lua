@@ -2,15 +2,8 @@ local addon = TimsPrivateTestSuite
 local ready = false
 local definitions, index, inFlight, observed, finished
 local chatHooked, hudHooked, captured
-local inventoryScene, inventoryCallback
 local actionMessage
 local attemptGeneration = 0
-local inventoryTest = {
-    id = "tester-inventory",
-    name = "Tester inventory action",
-    instructions = "Open and close your inventory.",
-    stopOnFailure = false,
-}
 
 local function Available()
     local library = LibTimsUtilities
@@ -83,13 +76,6 @@ local function CompareOutputs(test, actual)
     end
 end
 
-local function StopInventory()
-    if inventoryScene then
-        inventoryScene:UnregisterCallback("StateChange", inventoryCallback)
-        inventoryScene, inventoryCallback = nil, nil
-    end
-end
-
 local function UpdateControls()
     local window = TimsPrivateTestSuiteWindow
     local compact = TimsPrivateTestSuiteMinimized
@@ -112,13 +98,12 @@ local function UpdateControls()
     window:GetNamedChild("GuidedResult"):SetText(status)
     window:GetNamedChild("Guided"):SetEnabled(addon.GuidedTestsAvailable())
     local current = active and not finished
-    local action = current and definitions[index] == inventoryTest
+    local manual = current and definitions[index].manual == true
     compact:GetNamedChild("FailureNote"):SetHidden(not current)
     compact:GetNamedChild("FailureNoteBackdrop"):SetHidden(not current)
-    for _, name in ipairs({ "Run", "Pass", "Fail" }) do
-        compact:GetNamedChild(name):SetHidden(not current or action)
-    end
-    compact:GetNamedChild("ActionFail"):SetHidden(not action)
+    compact:GetNamedChild("Run"):SetHidden(not current or manual)
+    compact:GetNamedChild("Pass"):SetHidden(not current)
+    compact:GetNamedChild("Fail"):SetHidden(not current)
     if not current then
         compact:GetNamedChild("Title"):SetText(finished and ("Guided tests: " .. report.outcome)
             or "Tim's Private Test Suite")
@@ -127,9 +112,8 @@ local function UpdateControls()
     end
     local test, result = definitions[index], report.tests[index]
     compact:GetNamedChild("Run"):SetEnabled(not inFlight)
-    compact:GetNamedChild("Pass"):SetEnabled(not inFlight and observed and result.automaticStatus ~= "rate-limit")
-    compact:GetNamedChild("Fail"):SetEnabled(not inFlight and observed)
-    compact:GetNamedChild("ActionFail"):SetEnabled(action and (inFlight or observed))
+    compact:GetNamedChild("Pass"):SetEnabled(not inFlight and (manual or observed) and result.automaticStatus ~= "rate-limit")
+    compact:GetNamedChild("Fail"):SetEnabled(not inFlight and (manual or observed))
     compact:GetNamedChild("Run"):SetText(observed and "Rerun" or "Run")
     local title = string.format("Test %d/%d: %s", index, #definitions, test.name)
     if result.automaticStatus == "pass" then
@@ -138,13 +122,11 @@ local function UpdateControls()
         title = title .. " | Rate limit hit"
     elseif result.automaticStatus == "fail" then
         title = title .. " | Auto: FAILED"
-    elseif not action then
+    elseif not manual then
         title = title .. (inFlight and " | Auto: checking" or " | Auto: pending")
     end
     compact:GetNamedChild("Title"):SetText(title)
-    compact:GetNamedChild("Instructions"):SetText(actionMessage
-        or (action and result.automaticStatus == "fail" and result.automaticDetails)
-        or test.instructions)
+    compact:GetNamedChild("Instructions"):SetText(actionMessage or test.instructions)
 end
 
 function addon.RefreshGuidedTests()
@@ -160,7 +142,6 @@ local function Finish()
     end
     finished, inFlight, observed = true, false, false
     attemptGeneration = attemptGeneration + 1
-    StopInventory()
     captured, actionMessage = nil, nil
     addon.SetGuidedMode(false, true)
     UpdateControls()
@@ -181,20 +162,17 @@ local function AdvanceTest()
     index = index + 1
     observed, actionMessage = false, nil
     TimsPrivateTestSuiteMinimized:GetNamedChild("FailureNote"):SetText("")
-    if definitions[index] == inventoryTest then
-        RunCurrent()
-    else
-        addon.SetGuidedMode(true, true)
-        UpdateControls()
-    end
+    addon.SetGuidedMode(true, true)
+    UpdateControls()
 end
 
 local function CompleteTest(passed)
-    assert(definitions ~= nil and not finished and not inFlight and observed, "Guided test has not completed")
+    assert(definitions ~= nil and not finished and not inFlight
+        and (definitions[index].manual or observed), "Guided test has not completed")
     local result = addon.GetPrivateSettings().guidedReport.tests[index]
     assert(not passed or result.automaticStatus ~= "rate-limit", "A rate-limited attempt cannot pass")
     result.humanStatus = passed and "pass" or "fail"
-    result.status = passed and result.automaticStatus == "pass" and "pass" or "fail"
+    result.status = passed and (definitions[index].manual or result.automaticStatus == "pass") and "pass" or "fail"
     AdvanceTest()
 end
 
@@ -209,49 +187,11 @@ local function CompleteAttempt(status, details)
     UpdateControls()
 end
 
-local function StartInventory()
-    if IsInGamepadPreferredMode() then
-        CompleteAttempt("fail", "The inventory self-test requires keyboard mode.")
-        return
-    end
-    local scene = SCENE_MANAGER:GetScene("inventory")
-    if not scene then
-        CompleteAttempt("fail", "The keyboard inventory scene is unavailable.")
-        return
-    end
-    local alreadyOpen = scene:IsShowing()
-    local sawShown = false
-    local attempt = attemptGeneration
-    inventoryScene = scene
-    inventoryCallback = function(_, state)
-        if attempt ~= attemptGeneration or not inFlight or inventoryScene ~= scene then return end
-        if state == SCENE_SHOWN then
-            sawShown = true
-        elseif state == SCENE_HIDDEN and sawShown then
-            StopInventory()
-            inFlight = false
-            local result = addon.GetPrivateSettings().guidedReport.tests[index]
-            result.automaticStatus, result.status = "pass", "pass"
-            AdvanceTest()
-        elseif state == SCENE_HIDDEN and alreadyOpen then
-            alreadyOpen, actionMessage = false, nil
-            UpdateControls()
-        end
-    end
-    scene:RegisterCallback("StateChange", inventoryCallback)
-    addon.SetGuidedMode(true, false)
-    if alreadyOpen then
-        actionMessage = "Close, then open and close your inventory."
-    elseif SCENE_MANAGER:IsLockedInUIMode() then
-        actionMessage = "Close the other UI, then open and close inventory."
-    end
-    UpdateControls()
-end
-
 RunCurrent = function()
     assert(definitions ~= nil and not finished and not inFlight, "Guided test cannot run")
     local test = definitions[index]
-    if test ~= inventoryTest and not Available() then
+    assert(not test.manual, "A manual guided test cannot run automatically")
+    if not Available() then
         actionMessage = "Guided tests are unavailable in the loaded library."
         UpdateControls()
         return
@@ -262,10 +202,6 @@ RunCurrent = function()
     attemptGeneration = attemptGeneration + 1
     local attempt = attemptGeneration
     UpdateControls()
-    if test == inventoryTest then
-        StartInventory()
-        return
-    end
     captured = { chat = {}, hud = {}, tag = test.watchTag }
     local function OnComplete(ok, reason, metadata)
         if attempt ~= attemptGeneration or not inFlight then return end
@@ -321,13 +257,14 @@ local function StartConfirmed()
         if type(test) ~= "table" or type(test.id) ~= "string" or test.id == ""
             or type(test.name) ~= "string" or test.name == ""
             or type(test.instructions) ~= "string" or type(test.stopOnFailure) ~= "boolean"
-            or type(test.watchTag) ~= "string" or test.watchTag == ""
+            or (test.manual ~= nil and type(test.manual) ~= "boolean")
             or ids[test.id]
-            or not ValidArray(test.expectedChat, function(text) return type(text) == "string" end)
-            or not ValidArray(test.expectedHud, function(alert)
-                return type(alert) == "table" and type(alert.text) == "string"
-                    and type(alert.category) == "number"
-            end) then
+            or (not test.manual and (type(test.watchTag) ~= "string" or test.watchTag == ""
+                or not ValidArray(test.expectedChat, function(text) return type(text) == "string" end)
+                or not ValidArray(test.expectedHud, function(alert)
+                    return type(alert) == "table" and type(alert.text) == "string"
+                        and type(alert.category) == "number"
+                end))) then
             SetStatus("The library returned an invalid guided test at position " .. position .. ".")
             return
         end
@@ -340,17 +277,11 @@ local function StartConfirmed()
             return
         end
     end
-    if ids[inventoryTest.id] then
-        SetStatus("The library returned a conflicting tester inventory test ID.")
-        return
-    end
     local hooksOk, hookFailure = pcall(InstallHooks)
     if not hooksOk then
         SetStatus("Could not watch test output: " .. tostring(hookFailure))
         return
     end
-    tests[#tests + 1] = inventoryTest
-    results[#results + 1] = { id = inventoryTest.id, status = "not-run" }
     addon.GetPrivateSettings().guidedReport = {
         state = "in-progress",
         startedAt = GetTimeStamp(),
@@ -361,7 +292,6 @@ local function StartConfirmed()
     definitions, index, inFlight, observed, finished = tests, 1, false, false, false
     attemptGeneration = attemptGeneration + 1
     captured, actionMessage = nil, nil
-    StopInventory()
     TimsPrivateTestSuiteMinimized:GetNamedChild("FailureNote"):SetText("")
     addon.SetGuidedMode(true, true)
     UpdateControls()
@@ -378,14 +308,5 @@ function addon.InitializeGuidedTests(setupReady)
     compact:GetNamedChild("Run"):SetHandler("OnClicked", RunCurrent)
     compact:GetNamedChild("Pass"):SetHandler("OnClicked", function() CompleteTest(true) end)
     compact:GetNamedChild("Fail"):SetHandler("OnClicked", function() CompleteTest(false) end)
-    compact:GetNamedChild("ActionFail"):SetHandler("OnClicked", function()
-        assert(definitions ~= nil and definitions[index] == inventoryTest, "No action test is active")
-        if inFlight then
-            StopInventory()
-            attemptGeneration = attemptGeneration + 1
-            inFlight, observed, actionMessage = false, true, nil
-        end
-        CompleteTest(false)
-    end)
     UpdateControls()
 end

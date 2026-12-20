@@ -171,10 +171,6 @@
                     <Dimensions x="90" y="32" />
                     <Anchor point="LEFT" relativeTo="$(parent)Pass" relativePoint="RIGHT" offsetX="8" />
                 </Button>
-                <Button name="$(parent)ActionFail" inherits="ZO_DefaultButton" text="Fail">
-                    <Dimensions x="90" y="32" />
-                    <Anchor point="LEFT" relativeTo="$(parent)FailureNoteBackdrop" relativePoint="RIGHT" offsetX="8" />
-                </Button>
             </Controls>
         </TopLevelControl>
         <TopLevelControl name="TimsPrivateTestSuiteCursorLock" hidden="true" mouseEnabled="false">

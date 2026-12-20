@@ -10,3 +10,6 @@
 main.lua
 Window.xml
 LibraryTests.lua
+SetupProfiles.lua
+SetupActions.lua
+GuidedTests.lua

@@ -1,6 +1,6 @@
 ## APIVersion: 101051
 ## Title: TimsPrivateTestSuite
-## Description: Private test harness for ESO addon projects.
+## Description: In-game test harness for ESO addon projects.
 ## Author: @Tim-P
 ## Version: 0.1.0
 ## AddOnVersion: 100

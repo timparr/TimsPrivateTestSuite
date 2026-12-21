@@ -1,7 +1,8 @@
 # TimsPrivateTestSuite
 
-This private, separately installed addon provides in-game checks for library
-projects. It is not part of the libraries it tests.
+This separately installed addon provides in-game checks for library projects.
+It is not part of the libraries it tests. Its source is public on GitHub; it is
+not published on ESOUI.
 
 The test panel opens at the top-left on login or UI reload, with cursor mode
 enabled. Close it with the X and reopen it with `/tptest`. Minimise opens the

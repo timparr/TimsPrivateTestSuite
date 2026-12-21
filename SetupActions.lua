@@ -37,58 +37,6 @@ local function LoadSettings()
                 "TimsPrivateTestSuite: invalid setup selection")
         end
     end
-    local report = stored.guidedReport
-    if report ~= nil then
-        assert(type(report) == "table", "TimsPrivateTestSuite: invalid guided report")
-        assert(report.state == "in-progress" or report.state == "complete",
-            "TimsPrivateTestSuite: invalid guided report state")
-        assert(type(report.startedAt) == "number" and report.startedAt > 0,
-            "TimsPrivateTestSuite: invalid guided report timestamp")
-        assert(type(report.libraryVersion) == "string" and report.libraryVersion ~= "",
-            "TimsPrivateTestSuite: invalid guided report library version")
-        assert(report.outcome == "pending" or report.outcome == "pass" or report.outcome == "fail",
-            "TimsPrivateTestSuite: invalid guided report outcome")
-        assert(type(report.tests) == "table" and #report.tests > 0,
-            "TimsPrivateTestSuite: invalid guided report tests")
-        local ids = {}
-        for index = 1, #report.tests do
-            local result = report.tests[index]
-            assert(type(result) == "table" and type(result.id) == "string" and result.id ~= "",
-                "TimsPrivateTestSuite: invalid guided test " .. index)
-            assert(not ids[result.id], "TimsPrivateTestSuite: duplicate guided test id")
-            ids[result.id] = true
-            assert(result.status == "not-run" or result.status == "pass" or result.status == "fail",
-                "TimsPrivateTestSuite: invalid guided test status")
-            assert(result.note == nil or type(result.note) == "string",
-                "TimsPrivateTestSuite: invalid guided test note")
-            assert(result.automaticStatus == nil or result.automaticStatus == "pass"
-                or result.automaticStatus == "fail" or result.automaticStatus == "rate-limit",
-                "TimsPrivateTestSuite: invalid automatic test status")
-            assert(result.automaticDetails == nil or type(result.automaticDetails) == "string",
-                "TimsPrivateTestSuite: invalid automatic test details")
-            assert(result.humanStatus == nil or result.humanStatus == "pass"
-                or result.humanStatus == "fail", "TimsPrivateTestSuite: invalid human test status")
-            assert(result.automaticStatus ~= "rate-limit"
-                or (result.humanStatus ~= "pass" and result.status ~= "pass"),
-                "TimsPrivateTestSuite: invalid rate-limited test result")
-            if result.automaticStatus and result.humanStatus then
-                local combined = result.automaticStatus == "pass" and result.humanStatus == "pass" and "pass" or "fail"
-                assert(result.status == combined, "TimsPrivateTestSuite: inconsistent guided test result")
-            end
-        end
-        for index in pairs(report.tests) do
-            assert(type(index) == "number" and index % 1 == 0 and index >= 1 and index <= #report.tests,
-                "TimsPrivateTestSuite: invalid guided test index")
-        end
-        assert((report.state == "in-progress" and report.outcome == "pending")
-            or (report.state == "complete" and report.outcome ~= "pending"),
-            "TimsPrivateTestSuite: inconsistent guided report")
-        if report.state == "complete" and report.outcome == "pass" then
-            for _, result in ipairs(report.tests) do
-                assert(result.status == "pass", "TimsPrivateTestSuite: invalid passing report")
-            end
-        end
-    end
     settings = stored
 end
 

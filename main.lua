@@ -91,8 +91,8 @@ local function OnAddonLoaded(eventCode, name)
     TimsPrivateTestSuiteMinimized:GetNamedChild("Expand"):SetHandler("OnClicked", ShowFullWindow)
     TimsPrivateTestSuiteMinimized:GetNamedChild("Close"):SetHandler("OnClicked", CloseWindow)
     setupReady, setupError = addon.InitializeSetupActions()
-    addon.InitializeLibraryTests()
     addon.InitializeGuidedTests(setupReady)
+    addon.InitializeLibraryTests()
     addon.RefreshLibraryTests()
     if setupError then TimsPrivateTestSuiteWindow:GetNamedChild("Result"):SetText(setupError) end
     SLASH_COMMANDS["/tptest"] = addon.ShowWindow

@@ -1,137 +1,179 @@
 local addon = TimsPrivateTestSuite
-local unitConfirmDialog = "TIMS_PRIVATE_TEST_SUITE_UNIT_CONFIRM"
-local unitStatus
+local roundCounter = 0
+local unitStatus = "Nothing new"
 
-local function PickerAvailable()
+local function Library()
     local library = LibTimsUtilities
-    if type(library) ~= "table" or type(library.IconPicker) ~= "table" then return false end
-    local picker = library.IconPicker
-    return type(picker.Open) == "function" and type(picker.IsOpen) == "function"
+    if type(library) ~= "table" or type(library.reviewtests) ~= "table"
+        or type(library.Diagnostics) ~= "table" or type(library.Diagnostics.releaseSuite) ~= "table" then
+        return nil
+    end
+    local provider = library.reviewtests
+    if type(provider.SetRemote) ~= "function" or type(provider.TriggerUI) ~= "function"
+        or type(provider.TriggerUnitTests) ~= "function" or type(provider.TriggerTestStep) ~= "function"
+        or type(provider.onPass) ~= "function" or type(provider.onFail) ~= "function"
+        or type(provider.writeReviewProgress) ~= "function" or type(library.CancelObservedTest) ~= "function" then
+        return nil
+    end
+    return library, provider
+end
+
+local function Definitions()
+    local library = Library()
+    if not library then return nil end
+    local entries = library.Diagnostics.releaseSuite.testEntries
+    if type(entries) ~= "table" or type(entries.guidedTestLists) ~= "table"
+        or type(entries.uiTriggers) ~= "table" then
+        return nil
+    end
+    return entries
+end
+
+local function HasPickerTrigger()
+    local entries = Definitions()
+    if not entries then return false end
+    for _, trigger in ipairs(entries.uiTriggers) do
+        if type(trigger) == "table" and trigger.id == "picker" then return true end
+    end
+    return false
 end
 
 local function SetResult(text)
-    addon.lastPickerResult = text
     TimsPrivateTestSuiteWindow:GetNamedChild("Result"):SetText(text)
 end
 
-local function UnitTestsAvailable()
-    local library = LibTimsUtilities
-    return type(library) == "table" and type(library.RunReleaseUnitTests) == "function"
-        and type(library.Diagnostics) == "table" and type(library.Diagnostics.releaseSuite) == "table"
+local function IsValidResult(result, reviewId)
+    if type(result) ~= "table" or result.reviewId ~= reviewId
+        or type(result.passed) ~= "number" or result.passed % 1 ~= 0 or result.passed < 0
+        or type(result.total) ~= "number" or result.total % 1 ~= 0 or result.total < 1
+        or result.passed > result.total or type(result.failures) ~= "table" then
+        return false
+    end
+    for index = 1, #result.failures do
+        if type(result.failures[index]) ~= "string" or result.failures[index] == "" then return false end
+    end
+    for index in pairs(result.failures) do
+        if type(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > #result.failures then
+            return false
+        end
+    end
+    return #result.failures <= result.total - result.passed
 end
 
-local function UnitCounts(report)
-    if type(report) ~= "string" then return nil end
-    local passed, total = report:match("^%d+ | %d+%.%d+%.%d+ | (%d+)/(%d+) tests passed$")
-    passed, total = tonumber(passed), tonumber(total)
-    if not passed or not total or total < 1 or passed > total then return nil end
-    return passed, total
+local function IsPassingResult(result, reviewId)
+    return IsValidResult(result, reviewId) and result.passed == result.total and #result.failures == 0
 end
 
-local function UpdateAvailability()
-    local available = PickerAvailable()
-    local window = TimsPrivateTestSuiteWindow
-    window:GetNamedChild("Picker"):SetEnabled(available)
-    local unitAvailable = UnitTestsAvailable()
-    window:GetNamedChild("UnitTests"):SetEnabled(unitAvailable)
-    if unitAvailable and (unitStatus == nil or unitStatus == "Unavailable") then
-        unitStatus = "Nothing new"
+local function AggregateProgress(library, provider, reviewId, apiVersion)
+    local releaseSuite = library.Diagnostics.releaseSuite
+    local entries = releaseSuite.testEntries
+    local passed = 0
+    local unitSuite = releaseSuite.unitSuite
+    if IsPassingResult(unitSuite, reviewId) then
+        passed = passed + 1
     end
-    window:GetNamedChild("UnitResult"):SetText(unitAvailable and unitStatus or "Unavailable")
-    addon.RefreshGuidedTests()
-    if not available and LibTimsUtilities ~= nil then
-        SetResult("LibTimsUtilities picker unavailable")
+    for _, list in ipairs(entries.guidedTestLists) do
+        local result = releaseSuite.guidedTestLists[list.id]
+        if IsPassingResult(result, reviewId) then
+            passed = passed + 1
+        end
     end
-    return available
+    provider.writeReviewProgress(reviewId, apiVersion, passed, 1 + #entries.guidedTestLists)
+end
+
+function addon.AdvanceGuidedTestEntry(reviewId, guidedTestId, apiVersion)
+    if addon.reviewId ~= reviewId then return end
+    local guided = addon.GetGuidedTestState()
+    if not guided then return end
+    local advanced, passedEntry = guided.advance(reviewId, guidedTestId)
+    if advanced and passedEntry then
+        local library, provider = Library()
+        AggregateProgress(library, provider, reviewId, apiVersion)
+    end
+end
+
+local function StartReviewRound()
+    local library, provider = Library()
+    if not library then
+        SetResult("LibTimsUtilities review-test provider is unavailable.")
+        return
+    end
+    local apiVersion = GetAPIVersion()
+    assert(type(apiVersion) == "number" and apiVersion % 1 == 0 and apiVersion > 0,
+        "GetAPIVersion must return a positive integer")
+    roundCounter = roundCounter + 1
+    local reviewId = string.format("%d-%d-%d", GetTimeStamp(), GetGameTimeMilliseconds(), roundCounter)
+    addon.reviewId = reviewId
+    addon.attemptGeneration = (addon.attemptGeneration or 0) + 1
+    unitStatus = "Nothing new"
+    local remote = {}
+    function remote.advanceTestEntry(stepId)
+        if addon.reviewId ~= reviewId then return end
+        if stepId == "unitTests" then
+            local result = library.Diagnostics.releaseSuite.unitSuite
+            if not IsValidResult(result, reviewId) then return end
+            local status = result.passed == result.total and "Passed" or "Failed"
+            unitStatus = string.format("%s: %d/%d tests passed", status, result.passed, result.total)
+            TimsPrivateTestSuiteWindow:GetNamedChild("UnitResult"):SetText(unitStatus)
+            if result.passed == result.total then
+                AggregateProgress(library, provider, reviewId, apiVersion)
+            end
+            return
+        end
+        addon.AdvanceGuidedTestEntry(reviewId, stepId, apiVersion)
+    end
+    provider.SetRemote(remote)
+    library.CancelObservedTest()
+    addon.SetReviewRoundActive(true)
+    addon.RefreshLibraryTests()
+    SetResult("Review round started: " .. reviewId)
+end
+
+local function RunUnitTests()
+    local library, provider = Library()
+    if not library or not addon.reviewId then
+        SetResult("Start a review round before running unit tests.")
+        return
+    end
+    local ok, failure = pcall(provider.TriggerUnitTests, addon.reviewId)
+    if not ok then
+        unitStatus = "Error"
+        TimsPrivateTestSuiteWindow:GetNamedChild("UnitResult"):SetText(unitStatus)
+        SetResult("Unit tests did not complete: " .. tostring(failure))
+    end
+end
+
+local function TriggerPicker()
+    local _, provider = Library()
+    if not provider or not HasPickerTrigger() then
+        SetResult("The picker UI trigger is unavailable.")
+        return
+    end
+    local ok, failure = pcall(provider.TriggerUI, "picker")
+    if not ok then SetResult("The picker trigger failed: " .. tostring(failure)) end
 end
 
 function addon.RefreshLibraryTests()
+    local library = Library()
+    local loaded = library ~= nil
     local window = TimsPrivateTestSuiteWindow
-    local loaded = LibTimsUtilities ~= nil
+    window:GetNamedChild("StartRound"):SetEnabled(loaded)
+    window:GetNamedChild("Picker"):SetEnabled(loaded and HasPickerTrigger())
+    window:GetNamedChild("UnitTests"):SetEnabled(loaded and addon.reviewId ~= nil)
+    window:GetNamedChild("UnitResult"):SetText(loaded and unitStatus or "Unavailable")
     window:GetNamedChild("Picker"):SetHidden(not loaded)
     window:GetNamedChild("UnitTests"):SetHidden(not loaded)
     window:GetNamedChild("UnitResult"):SetHidden(not loaded)
     window:GetNamedChild("Guided"):SetHidden(not loaded)
     window:GetNamedChild("GuidedResult"):SetHidden(not loaded)
-    UpdateAvailability()
-end
-
-function addon.OnPickerConfirmed(icon, color)
-    assert(type(icon) == "string" and icon ~= "", "Picker returned an invalid icon")
-    local colorText = "no colour (default)"
-    if color ~= nil then
-        assert(type(color) == "table" and #color == 4, "Picker returned an invalid colour")
-        for index = 1, 4 do
-            assert(type(color[index]) == "number", "Picker returned an invalid colour component")
-        end
-        colorText = string.format("RGBA: %.3f, %.3f, %.3f, %.3f", color[1], color[2], color[3], color[4])
-    end
-    SetResult("Selected: " .. icon .. "\n" .. colorText)
-end
-
-function addon.OnPickerCancelled()
-    SetResult("Picker cancelled.")
-end
-
-function addon.OpenPickerTest()
-    if not UpdateAvailability() then
-        SetResult("LibTimsUtilities picker unavailable")
-        return
-    end
-    local picker = LibTimsUtilities.IconPicker
-    if picker.IsOpen() then
-        SetResult("The icon picker is already in use.")
-        return
-    end
-    picker.Open(
-        GuiRoot,
-        "Private picker test",
-        "esoui/art/icons/item_generic_coinbag.dds",
-        { 0.2, 0.6, 1, 1 },
-        addon.OnPickerConfirmed,
-        addon.OnPickerCancelled
-    )
-end
-
-local function ShowUnitTestResult(message, status)
-    unitStatus = status
-    local window = TimsPrivateTestSuiteWindow
-    window:GetNamedChild("UnitResult"):SetText(status)
-    window:GetNamedChild("Result"):SetText(message)
-end
-
-local function RunUnitTestsConfirmed()
-    if not UnitTestsAvailable() then
-        ShowUnitTestResult("Unit tests did not run: the library test suite is unavailable.", "Unavailable")
-        return
-    end
-    local suite = LibTimsUtilities.Diagnostics.releaseSuite
-    local previous = suite.testReports
-    local previousDetails = LibTimsUtilities.Diagnostics.unitTestResults
-    suite.testReports = nil
-    local ok, failure = pcall(LibTimsUtilities.RunReleaseUnitTests)
-    local report = suite.testReports
-    if not ok then
-        suite.testReports = previous
-        LibTimsUtilities.Diagnostics.unitTestResults = previousDetails
-        ShowUnitTestResult("Unit tests did not complete: " .. tostring(failure), "Error")
-        return
-    end
-    local passed, total = UnitCounts(report)
-    if not passed then
-        suite.testReports = previous
-        LibTimsUtilities.Diagnostics.unitTestResults = previousDetails
-        ShowUnitTestResult("Unit tests returned, but no new valid result was recorded.", "Error")
-        return
-    end
-    local status = passed == total and "Passed" or "Failed"
-    ShowUnitTestResult(string.format("%s: %d/%d tests passed.", status, passed, total),
-        string.format("%d/%d passed", passed, total))
+    addon.RefreshGuidedTests()
 end
 
 function addon.InitializeLibraryTests()
     local window = TimsPrivateTestSuiteWindow
-    window:GetNamedChild("Picker"):SetHandler("OnClicked", addon.OpenPickerTest)
-    window:GetNamedChild("UnitTests"):SetHandler("OnClicked", RunUnitTestsConfirmed)
+    window:GetNamedChild("StartRound"):SetHandler("OnClicked", StartReviewRound)
+    window:GetNamedChild("Picker"):SetHandler("OnClicked", TriggerPicker)
+    window:GetNamedChild("UnitTests"):SetHandler("OnClicked", RunUnitTests)
     SetResult("Choose a test to begin.")
+    addon.RefreshLibraryTests()
 end

@@ -67,10 +67,14 @@
                 </Texture>
                 <Button name="$(parent)Picker" inherits="ZO_DefaultButton" text="Test Picker">
                     <Dimensions x="180" y="32" />
+                    <Anchor point="TOPLEFT" offsetX="450" offsetY="142" />
+                </Button>
+                <Button name="$(parent)StartRound" inherits="ZO_DefaultButton" text="Start Review Round">
+                    <Dimensions x="180" y="32" />
                     <Anchor point="TOPLEFT" offsetX="450" offsetY="100" />
                 </Button>
                 <Label name="$(parent)TestConfirmation" font="ZoFontGameSmall" wrapMode="TEXT_WRAP_MODE_WORD"
-                       text="Unit and guided tests replace their previous results. Continue?">
+                       text="Start a round before running unit or guided tests.">
                     <Dimensions x="185" y="52" />
                     <Anchor point="TOPLEFT" relativeTo="$(parent)Picker" relativePoint="BOTTOMLEFT" offsetY="8" />
                 </Label>

@@ -1,132 +1,118 @@
 local addon = TimsPrivateTestSuite
 local ready = false
-local definitions, index, inFlight, observed, finished
-local chatHooked, hudHooked, captured
-local actionMessage
+local roundActive = false
+local definitions, listIndex, stepIndex
+local finished = false
 local attemptGeneration = 0
+local actionMessage
 
-local function Available()
+local function Provider()
     local library = LibTimsUtilities
-    return ready and type(library) == "table" and type(library.Version) == "string"
-        and library.Version ~= "" and type(library.GetObservedTestDefinitions) == "function"
-        and type(library.RunObservedTest) == "function"
-        and type(library.CancelObservedTest) == "function"
+    if not ready or type(library) ~= "table" or type(library.reviewtests) ~= "table"
+        or type(library.Diagnostics) ~= "table" or type(library.Diagnostics.releaseSuite) ~= "table" then
+        return nil
+    end
+    local provider = library.reviewtests
+    if type(provider.TriggerTestStep) ~= "function" or type(provider.onPass) ~= "function"
+        or type(provider.onFail) ~= "function" then
+        return nil
+    end
+    return library, provider
 end
 
-function addon.GuidedTestsAvailable()
-    return Available() and not inFlight and (definitions == nil or finished)
+local function CurrentStep()
+    if not definitions or finished then return nil end
+    local list = definitions[listIndex]
+    return list, list and list.guidedTests[stepIndex]
 end
 
 function addon.GuidedTestsSupported()
-    return Available()
+    local library = Provider()
+    if not library then return false end
+    local entries = library.Diagnostics.releaseSuite.testEntries
+    return type(entries) == "table" and type(entries.guidedTestLists) == "table"
+        and #entries.guidedTestLists > 0
+end
+
+function addon.GuidedTestsAvailable()
+    return addon.GuidedTestsSupported() and roundActive and (not definitions or finished)
 end
 
 local function SetStatus(text)
     TimsPrivateTestSuiteWindow:GetNamedChild("Result"):SetText(text)
 end
 
-local function IsTestMessage(text)
-    return type(text) == "string"
-        and (text:find(captured.tag, 1, true) ~= nil or text == "|c00FF00TEST OVER|r")
-end
-
-local function InstallHooks()
-    if not chatHooked then
-        local original = ZO_PreHook(CHAT_ROUTER, "AddDebugMessage", function(_, text)
-            if captured and IsTestMessage(text) then
-                captured.chat[#captured.chat + 1] = text
-            end
-        end)
-        assert(type(original) == "function", "Chat output hook is unavailable")
-        chatHooked = true
+local function ValidResult(result, reviewId)
+    if type(result) ~= "table" or result.reviewId ~= reviewId
+        or type(result.passed) ~= "number" or result.passed % 1 ~= 0 or result.passed < 0
+        or type(result.total) ~= "number" or result.total % 1 ~= 0 or result.total < 1
+        or result.passed > result.total or type(result.failures) ~= "table" then
+        return false
     end
-    if not hudHooked then
-        local original = ZO_PreHook(CENTER_SCREEN_ANNOUNCE, "DisplayMessage", function(_, params)
-            if captured then
-                local text = params:GetMainText()
-                if IsTestMessage(text) then
-                    captured.hud[#captured.hud + 1] = { text = text, category = params:GetCategory() }
-                end
-            end
-        end)
-        assert(type(original) == "function", "HUD output hook is unavailable")
-        hudHooked = true
+    for index = 1, #result.failures do
+        if type(result.failures[index]) ~= "string" or result.failures[index] == "" then return false end
     end
-end
-
-local function CompareOutputs(test, actual)
-    for _, channel in ipairs({ "chat", "hud" }) do
-        local expected = channel == "chat" and test.expectedChat or test.expectedHud
-        local received = actual[channel]
-        for position = 1, math.max(#expected, #received) do
-            local want, got = expected[position], received[position]
-            if channel == "hud" then
-                if want and got and want.text == got.text and want.category == got.category then
-                    want, got = nil, nil
-                else
-                    want = want and string.format("%s (category %s)", want.text, tostring(want.category)) or nil
-                    got = got and string.format("%s (category %s)", got.text, tostring(got.category)) or nil
-                end
-            end
-            if want ~= got then
-                return string.format("%s item %d: expected %q; got %q",
-                    channel, position, tostring(want), tostring(got))
-            end
+    for index in pairs(result.failures) do
+        if type(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > #result.failures then
+            return false
         end
     end
+    return #result.failures <= result.total - result.passed
 end
 
 local function UpdateControls()
     local window = TimsPrivateTestSuiteWindow
     local compact = TimsPrivateTestSuiteMinimized
-    local active = definitions ~= nil
-    local report = ready and addon.GetPrivateSettings().guidedReport
-    local status
-    if not Available() then
+    local available = addon.GuidedTestsAvailable()
+    local list, step = CurrentStep()
+    local current = step ~= nil
+    local library = Provider()
+    local status = "Nothing new"
+    if not Provider() then
         status = "Unavailable"
-    elseif report and report.state == "in-progress" then
-        status = active and "In progress" or "Interrupted"
-    elseif active and finished then
+    elseif definitions and finished then
         local passed = 0
-        for _, result in ipairs(report.tests) do
-            if result.status == "pass" then passed = passed + 1 end
+        for _, testList in ipairs(definitions) do
+            local result = library.Diagnostics.releaseSuite.guidedTestLists[testList.id]
+            if ValidResult(result, addon.reviewId) then
+                passed = passed + result.passed
+            end
         end
-        status = string.format("%d/%d passed", passed, #report.tests)
-    else
-        status = "Nothing new"
+        status = string.format("%d guided tests passed", passed)
+    elseif current then
+        local result = library.Diagnostics.releaseSuite.guidedTestLists[list.id]
+        if ValidResult(result, addon.reviewId) then
+            status = string.format("%d/%d passed", result.passed, result.total)
+        elseif type(result) == "table" and result.reviewId == addon.reviewId then
+            status = "Invalid result data"
+        end
     end
     window:GetNamedChild("GuidedResult"):SetText(status)
-    window:GetNamedChild("Guided"):SetEnabled(addon.GuidedTestsAvailable())
-    local current = active and not finished
-    local manual = current and definitions[index].manual == true
-    compact:GetNamedChild("FailureNote"):SetHidden(not current)
-    compact:GetNamedChild("FailureNoteBackdrop"):SetHidden(not current)
-    compact:GetNamedChild("Run"):SetHidden(not current or manual)
-    compact:GetNamedChild("Pass"):SetHidden(not current)
-    compact:GetNamedChild("Fail"):SetHidden(not current)
+    window:GetNamedChild("Guided"):SetEnabled(available)
+    local actions = step and step.actions or {}
+    local canRun, canPass, canFail = false, false, false
+    for _, action in ipairs(actions) do
+        if action == "run" then canRun = true end
+        if action == "pass" then canPass = true end
+        if action == "fail" then canFail = true end
+    end
+    compact:GetNamedChild("FailureNote"):SetHidden(not current or not canFail)
+    compact:GetNamedChild("FailureNoteBackdrop"):SetHidden(not current or not canFail)
+    compact:GetNamedChild("Run"):SetHidden(not current or not canRun)
+    compact:GetNamedChild("Pass"):SetHidden(not current or not canPass)
+    compact:GetNamedChild("Fail"):SetHidden(not current or not canFail)
     if not current then
-        compact:GetNamedChild("Title"):SetText(finished and ("Guided tests: " .. report.outcome)
-            or "Tim's Private Test Suite")
+        compact:GetNamedChild("Title"):SetText(finished and "Guided tests complete" or "Tim's Private Test Suite")
         compact:GetNamedChild("Instructions"):SetText("")
         return
     end
-    local test, result = definitions[index], report.tests[index]
-    compact:GetNamedChild("Run"):SetEnabled(not inFlight)
-    compact:GetNamedChild("Pass"):SetEnabled(not inFlight and (manual or observed) and result.automaticStatus ~= "rate-limit")
-    compact:GetNamedChild("Fail"):SetEnabled(not inFlight and (manual or observed))
-    compact:GetNamedChild("Run"):SetText(observed and "Rerun" or "Run")
-    local title = string.format("Test %d/%d: %s", index, #definitions, test.name)
-    if result.automaticStatus == "pass" then
-        title = title .. " | Auto: passed"
-    elseif result.automaticStatus == "rate-limit" then
-        title = title .. " | Rate limit hit"
-    elseif result.automaticStatus == "fail" then
-        title = title .. " | Auto: FAILED"
-    elseif not manual then
-        title = title .. (inFlight and " | Auto: checking" or " | Auto: pending")
-    end
-    compact:GetNamedChild("Title"):SetText(title)
-    compact:GetNamedChild("Instructions"):SetText(actionMessage or test.instructions)
+    compact:GetNamedChild("Run"):SetEnabled(true)
+    compact:GetNamedChild("Pass"):SetEnabled(true)
+    compact:GetNamedChild("Fail"):SetEnabled(true)
+    compact:GetNamedChild("Run"):SetText("Run")
+    compact:GetNamedChild("Title"):SetText(string.format(
+        "List %d/%d - Test %d/%d: %s", listIndex, #definitions, stepIndex, #list.guidedTests, list.label))
+    compact:GetNamedChild("Instructions"):SetText(actionMessage or step.label)
 end
 
 function addon.RefreshGuidedTests()
@@ -134,100 +120,18 @@ function addon.RefreshGuidedTests()
 end
 
 local function Finish()
-    local report = addon.GetPrivateSettings().guidedReport
-    report.state = "complete"
-    report.outcome = "pass"
-    for _, result in ipairs(report.tests) do
-        if result.status ~= "pass" then report.outcome = "fail"; break end
-    end
-    finished, inFlight, observed = true, false, false
+    finished = true
     attemptGeneration = attemptGeneration + 1
-    captured, actionMessage = nil, nil
+    actionMessage = nil
     addon.SetGuidedMode(false, true)
     UpdateControls()
     if not TimsPrivateTestSuiteMinimized:IsControlHidden() then addon.ShowWindow() end
 end
 
-local RunCurrent
-
-local function AdvanceTest()
-    local report = addon.GetPrivateSettings().guidedReport
-    local result = report.tests[index]
-    local note = TimsPrivateTestSuiteMinimized:GetNamedChild("FailureNote"):GetText()
-    result.note = note ~= "" and note or nil
-    if index == #definitions or (result.status == "fail" and definitions[index].stopOnFailure) then
-        Finish()
-        return
-    end
-    index = index + 1
-    observed, actionMessage = false, nil
-    TimsPrivateTestSuiteMinimized:GetNamedChild("FailureNote"):SetText("")
-    addon.SetGuidedMode(true, true)
-    UpdateControls()
-end
-
-local function CompleteTest(passed)
-    assert(definitions ~= nil and not finished and not inFlight
-        and (definitions[index].manual or observed), "Guided test has not completed")
-    local result = addon.GetPrivateSettings().guidedReport.tests[index]
-    assert(not passed or result.automaticStatus ~= "rate-limit", "A rate-limited attempt cannot pass")
-    result.humanStatus = passed and "pass" or "fail"
-    result.status = passed and (definitions[index].manual or result.automaticStatus == "pass") and "pass" or "fail"
-    AdvanceTest()
-end
-
-local function CompleteAttempt(status, details)
-    assert(status == "pass" or type(details) == "string", "An incomplete automatic check requires details")
-    inFlight, observed = false, true
-    local result = addon.GetPrivateSettings().guidedReport.tests[index]
-    result.automaticStatus = status
-    result.automaticDetails = details
-    captured, actionMessage = nil, nil
-    addon.SetGuidedMode(true, true)
-    UpdateControls()
-end
-
-RunCurrent = function()
-    assert(definitions ~= nil and not finished and not inFlight, "Guided test cannot run")
-    local test = definitions[index]
-    assert(not test.manual, "A manual guided test cannot run automatically")
-    if not Available() then
-        actionMessage = "Guided tests are unavailable in the loaded library."
-        UpdateControls()
-        return
-    end
-    local result = addon.GetPrivateSettings().guidedReport.tests[index]
-    result.automaticStatus, result.automaticDetails = nil, nil
-    inFlight, observed, actionMessage = true, false, nil
-    attemptGeneration = attemptGeneration + 1
-    local attempt = attemptGeneration
-    UpdateControls()
-    captured = { chat = {}, hud = {}, tag = test.watchTag }
-    local function OnComplete(ok, reason, metadata)
-        if attempt ~= attemptGeneration or not inFlight then return end
-        if not ok then
-            CompleteAttempt("fail", "Test error: " .. tostring(reason))
-            return
-        end
-        if type(metadata) ~= "table" or type(metadata.rateLimitHit) ~= "boolean" then
-            CompleteAttempt("fail", "Test returned invalid rate-limit diagnostics.")
-            return
-        end
-        if metadata.rateLimitHit then
-            CompleteAttempt("rate-limit", "Rate limit hit")
-            return
-        end
-        local mismatch = CompareOutputs(test, captured)
-        CompleteAttempt(mismatch == nil and "pass" or "fail", mismatch)
-    end
-    local ok, failure = pcall(LibTimsUtilities.RunObservedTest, test.id, OnComplete)
-    if not ok then OnComplete(false, failure) end
-end
-
 local function ValidArray(values, validate)
     if type(values) ~= "table" then return false end
     for position = 1, #values do
-        if not validate(values[position]) then return false end
+        if not validate(values[position], position) then return false end
     end
     for position in pairs(values) do
         if type(position) ~= "number" or position % 1 ~= 0 or position < 1 or position > #values then
@@ -237,76 +141,180 @@ local function ValidArray(values, validate)
     return true
 end
 
-local function StartConfirmed()
-    if not Available() then
-        SetStatus("Guided tests are unavailable in the loaded library.")
-        return
+local function ValidateDefinitions(entries)
+    if type(entries) ~= "table" or type(entries.guidedTestLists) ~= "table"
+        or type(entries.uiTriggers) ~= "table" then
+        return false, "The library returned malformed test entries."
     end
-    local ok, tests = pcall(LibTimsUtilities.GetObservedTestDefinitions)
-    if not ok then
-        SetStatus("Could not load guided tests: " .. tostring(tests))
-        return
-    end
-    if type(tests) ~= "table" or #tests == 0 then
-        SetStatus("The library returned no guided tests.")
-        return
-    end
-    local results, ids = {}, {}
-    for position = 1, #tests do
-        local test = tests[position]
-        if type(test) ~= "table" or type(test.id) ~= "string" or test.id == ""
-            or type(test.name) ~= "string" or test.name == ""
-            or type(test.instructions) ~= "string" or type(test.stopOnFailure) ~= "boolean"
-            or (test.manual ~= nil and type(test.manual) ~= "boolean")
-            or ids[test.id]
-            or (not test.manual and (type(test.watchTag) ~= "string" or test.watchTag == ""
-                or not ValidArray(test.expectedChat, function(text) return type(text) == "string" end)
-                or not ValidArray(test.expectedHud, function(alert)
-                    return type(alert) == "table" and type(alert.text) == "string"
-                        and type(alert.category) == "number"
-                end))) then
-            SetStatus("The library returned an invalid guided test at position " .. position .. ".")
-            return
+    local triggerIds = {}
+    if not ValidArray(entries.uiTriggers, function(trigger)
+        if type(trigger) ~= "table" or type(trigger.id) ~= "string" or trigger.id == ""
+            or type(trigger.label) ~= "string" or trigger.label == "" or triggerIds[trigger.id] then
+            return false
         end
-        ids[test.id] = true
-        results[position] = { id = test.id, status = "not-run" }
+        triggerIds[trigger.id] = true
+        return true
+    end) then
+        return false, "The library returned invalid UI-trigger definitions."
     end
-    for position in pairs(tests) do
-        if type(position) ~= "number" or position % 1 ~= 0 or position < 1 or position > #tests then
-            SetStatus("The library returned an invalid guided test list.")
-            return
+    local lists, ids = entries.guidedTestLists, {}
+    if not ValidArray(lists, function(list)
+        if type(list) ~= "table" or type(list.id) ~= "string" or list.id == "unitTests"
+            or list.id == "" or ids[list.id] or type(list.label) ~= "string" or list.label == ""
+            or not ValidArray(list.guidedTests, function(step, position)
+                return type(step) == "table" and step.stepNumber == position
+                    and type(step.label) == "string" and step.label ~= ""
+                    and (step.triggerId == nil
+                        or (type(step.triggerId) == "string" and triggerIds[step.triggerId]))
+                    and ValidArray(step.actions, function(action)
+                        return action == "run" or action == "pass" or action == "fail"
+                    end) and #step.actions > 0
+            end) or #list.guidedTests == 0 then
+            return false
         end
+        ids[list.id] = true
+        return true
+    end) then
+        return false, "The library returned an invalid guided-test list."
     end
-    local hooksOk, hookFailure = pcall(InstallHooks)
-    if not hooksOk then
-        SetStatus("Could not watch test output: " .. tostring(hookFailure))
-        return
-    end
-    addon.GetPrivateSettings().guidedReport = {
-        state = "in-progress",
-        startedAt = GetTimeStamp(),
-        libraryVersion = LibTimsUtilities.Version,
-        outcome = "pending",
-        tests = results,
-    }
-    definitions, index, inFlight, observed, finished = tests, 1, false, false, false
+    return true
+end
+
+local function StartCurrentStep()
+    local list, step = CurrentStep()
+    if not step then Finish(); return end
+    local library, provider = Provider()
+    assert(library ~= nil and provider ~= nil, "Guided test provider became unavailable")
+    local reviewId = addon.reviewId
+    local guidedTestId = list.id .. "." .. step.stepNumber
     attemptGeneration = attemptGeneration + 1
-    captured, actionMessage = nil, nil
+    local attempt = attemptGeneration
+    actionMessage = nil
     TimsPrivateTestSuiteMinimized:GetNamedChild("FailureNote"):SetText("")
     addon.SetGuidedMode(true, true)
     UpdateControls()
+    local ok, failure = pcall(provider.TriggerTestStep, reviewId, guidedTestId)
+    if not ok and attempt == attemptGeneration and addon.reviewId == reviewId then
+        actionMessage = "Could not start guided test: " .. tostring(failure)
+        UpdateControls()
+    end
+end
+
+function addon.GetGuidedTestState()
+    return {
+        advance = function(reviewId, guidedTestId)
+            if addon.reviewId ~= reviewId or not roundActive or finished then return false, false end
+            local list, step = CurrentStep()
+            if not step or guidedTestId ~= list.id .. "." .. step.stepNumber then return false, false end
+            local library = Provider()
+            if not library then return false, false end
+            local result = library.Diagnostics.releaseSuite.guidedTestLists[list.id]
+            if not ValidResult(result, reviewId)
+                or result.passed + #result.failures ~= step.stepNumber then
+                return false, false
+            end
+            local passedEntry = stepIndex == #list.guidedTests and result.passed == result.total
+            if stepIndex < #list.guidedTests then
+                stepIndex = stepIndex + 1
+            elseif listIndex < #definitions then
+                listIndex, stepIndex = listIndex + 1, 1
+            else
+                Finish()
+                return true, passedEntry
+            end
+            StartCurrentStep()
+            return true, passedEntry
+        end,
+    }
+end
+
+local function RunCurrent()
+    local list, step = CurrentStep()
+    if not step or not addon.reviewId then return end
+    local hasRun = false
+    for _, action in ipairs(step.actions) do
+        if action == "run" then hasRun = true end
+    end
+    if not hasRun then return end
+    local _, provider = Provider()
+    assert(provider ~= nil, "Guided test provider became unavailable")
+    local guidedTestId = list.id .. "." .. step.stepNumber
+    attemptGeneration = attemptGeneration + 1
+    actionMessage = nil
+    UpdateControls()
+    local ok, failure = pcall(provider.TriggerTestStep, addon.reviewId, guidedTestId)
+    if not ok then
+        actionMessage = "Could not rerun guided test: " .. tostring(failure)
+        UpdateControls()
+    end
+end
+
+local function CompleteTest(action)
+    local list, step = CurrentStep()
+    if not step or not addon.reviewId then return end
+    local _, provider = Provider()
+    assert(provider ~= nil, "Guided test provider became unavailable")
+    local guidedTestId = list.id .. "." .. step.stepNumber
+    if action == "pass" then
+        local accepted, reason = provider.onPass(addon.reviewId, guidedTestId)
+        if not accepted then
+            actionMessage = reason
+            UpdateControls()
+        end
+        return
+    end
+    local text = TimsPrivateTestSuiteMinimized:GetNamedChild("FailureNote"):GetText()
+    local accepted, reason = provider.onFail(addon.reviewId, guidedTestId, text)
+    if not accepted then
+        actionMessage = reason
+        UpdateControls()
+    end
+end
+
+function addon.SetReviewRoundActive(active)
+    assert(type(active) == "boolean", "Review-round state must be boolean")
+    if not active or definitions then addon.SetGuidedMode(false, true) end
+    roundActive = active
+    definitions, listIndex, stepIndex = nil, nil, nil
+    finished = false
+    actionMessage = nil
+    attemptGeneration = attemptGeneration + 1
+    UpdateControls()
+end
+
+local function StartConfirmed()
+    if not addon.reviewId or not roundActive then
+        SetStatus("Start a review round before running guided tests.")
+        return
+    end
+    local library = Provider()
+    if not library then
+        SetStatus("Guided tests are unavailable in the loaded library.")
+        return
+    end
+    local entries = library.Diagnostics.releaseSuite.testEntries
+    local valid, failure = ValidateDefinitions(entries)
+    if not valid then
+        SetStatus(failure)
+        return
+    end
+    if #entries.guidedTestLists == 0 then
+        SetStatus("The library exposes no guided test lists.")
+        return
+    end
+    definitions = entries.guidedTestLists
+    listIndex, stepIndex = 1, 1
+    finished = false
+    StartCurrentStep()
 end
 
 function addon.InitializeGuidedTests(setupReady)
     ready = setupReady
     local window = TimsPrivateTestSuiteWindow
-    window:GetNamedChild("Guided"):SetHandler("OnClicked", function()
-        assert(definitions == nil or finished, "A guided run is already in progress")
-        StartConfirmed()
-    end)
+    window:GetNamedChild("Guided"):SetHandler("OnClicked", StartConfirmed)
     local compact = TimsPrivateTestSuiteMinimized
     compact:GetNamedChild("Run"):SetHandler("OnClicked", RunCurrent)
-    compact:GetNamedChild("Pass"):SetHandler("OnClicked", function() CompleteTest(true) end)
-    compact:GetNamedChild("Fail"):SetHandler("OnClicked", function() CompleteTest(false) end)
+    compact:GetNamedChild("Pass"):SetHandler("OnClicked", function() CompleteTest("pass") end)
+    compact:GetNamedChild("Fail"):SetHandler("OnClicked", function() CompleteTest("fail") end)
     UpdateControls()
 end

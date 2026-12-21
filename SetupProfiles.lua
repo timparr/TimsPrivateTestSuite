@@ -27,7 +27,7 @@ addon.SetupProfiles = {
         { name = "WritWorthy", label = "WritWorthy" },
     },
     optional = {
-        TimsPrivateTestSuite = { "LibTimsUtilities" },
+        FlobotsBlameGame = { "LibTimsUtilities" },
         InventoryCompanion = { "AutoCategory", "TamrielTradeCentre", "FCOItemSaver" },
         TimCollectibles = { "VotansKeybinder" },
     },

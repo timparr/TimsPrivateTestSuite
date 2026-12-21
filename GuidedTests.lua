@@ -1,94 +1,103 @@
 local addon = TimsPrivateTestSuite
-local ready = false
 local roundActive = false
-local definitions, listIndex, stepIndex
+local definitions, stepIndex
 local finished = false
 local attemptGeneration = 0
 local actionMessage
 
-local function Provider()
-    local library = LibTimsUtilities
-    if not ready or type(library) ~= "table" or type(library.reviewtests) ~= "table"
-        or type(library.Diagnostics) ~= "table" or type(library.Diagnostics.releaseSuite) ~= "table" then
-        return nil
+local function Context()
+    return addon.GetActiveTestContext()
+end
+
+local function ValidArray(values, validate)
+    if type(values) ~= "table" then return false end
+    local count = 0
+    for key in pairs(values) do
+        if type(key) ~= "number" or key % 1 ~= 0 or key < 1 then return false end
+        count = count + 1
     end
-    local provider = library.reviewtests
-    if type(provider.TriggerTestStep) ~= "function" or type(provider.onPass) ~= "function"
-        or type(provider.onFail) ~= "function" then
-        return nil
+    if count ~= #values then return false end
+    for position = 1, #values do
+        if not validate(values[position], position) then return false end
     end
-    return library, provider
+    return true
+end
+
+function addon.ValidateGuidedTestEntries(entries)
+    if type(entries) ~= "table" then return false, "The provider test-entry marker is malformed." end
+    local triggerIds = {}
+    if not ValidArray(entries.uiTriggers, function(trigger)
+        if type(trigger) ~= "table" or type(trigger.id) ~= "string" or trigger.id == ""
+            or type(trigger.label) ~= "string" or trigger.label == "" or triggerIds[trigger.id] then
+            return false
+        end
+        triggerIds[trigger.id] = true
+        return true
+    end) then
+        return false, "The provider returned invalid UI-trigger definitions."
+    end
+    local listIds = {}
+    if not ValidArray(entries.guidedTestLists, function(list)
+        if type(list) ~= "table" or type(list.id) ~= "string" or list.id == ""
+            or list.id == "unitTests" or listIds[list.id]
+            or type(list.label) ~= "string" or list.label == "" then
+            return false
+        end
+        if not ValidArray(list.guidedTests, function(step, position)
+            if type(step) ~= "table" or step.stepNumber ~= position
+                or type(step.label) ~= "string" or step.label == ""
+                or (step.triggerId ~= nil
+                    and (type(step.triggerId) ~= "string" or not triggerIds[step.triggerId])) then
+                return false
+            end
+            local actions = {}
+            return ValidArray(step.actions, function(action)
+                if (action ~= "run" and action ~= "pass" and action ~= "fail") or actions[action] then
+                    return false
+                end
+                actions[action] = true
+                return true
+            end) and #step.actions > 0
+        end) or #list.guidedTests == 0 then
+            return false
+        end
+        listIds[list.id] = true
+        return true
+    end) then
+        return false, "The provider returned an invalid guided-test list."
+    end
+    return true
+end
+
+local function IsValidResult(result, list)
+    if type(result) ~= "table" or type(result.reviewId) ~= "string" or result.reviewId == ""
+        or type(result.passed) ~= "number" or result.passed % 1 ~= 0 or result.passed < 0
+        or type(result.total) ~= "number" or result.total % 1 ~= 0 or result.total < 1
+        or result.total ~= #list.guidedTests or result.passed > result.total
+        or not ValidArray(result.failures, function(failure)
+            return type(failure) == "string" and failure ~= ""
+        end) or #result.failures > result.total - result.passed then
+        return false
+    end
+    return result.nextStepNumber == nil
+        or (type(result.nextStepNumber) == "number" and result.nextStepNumber % 1 == 0
+            and result.nextStepNumber >= 1 and result.nextStepNumber <= #list.guidedTests + 1
+            and result.nextStepNumber - 1 == result.passed + #result.failures)
 end
 
 local function CurrentStep()
     if not definitions or finished then return nil end
-    local list = definitions[listIndex]
-    return list, list and list.guidedTests[stepIndex]
-end
-
-function addon.GuidedTestsSupported()
-    local library = Provider()
-    if not library then return false end
-    local entries = library.Diagnostics.releaseSuite.testEntries
-    return type(entries) == "table" and type(entries.guidedTestLists) == "table"
-        and #entries.guidedTestLists > 0
-end
-
-function addon.GuidedTestsAvailable()
-    return addon.GuidedTestsSupported() and roundActive and (not definitions or finished)
+    return definitions.guidedTests[stepIndex]
 end
 
 local function SetStatus(text)
     TimsPrivateTestSuiteWindow:GetNamedChild("Result"):SetText(text)
 end
 
-local function ValidResult(result, reviewId)
-    if type(result) ~= "table" or result.reviewId ~= reviewId
-        or type(result.passed) ~= "number" or result.passed % 1 ~= 0 or result.passed < 0
-        or type(result.total) ~= "number" or result.total % 1 ~= 0 or result.total < 1
-        or result.passed > result.total or type(result.failures) ~= "table" then
-        return false
-    end
-    for index = 1, #result.failures do
-        if type(result.failures[index]) ~= "string" or result.failures[index] == "" then return false end
-    end
-    for index in pairs(result.failures) do
-        if type(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > #result.failures then
-            return false
-        end
-    end
-    return #result.failures <= result.total - result.passed
-end
-
 local function UpdateControls()
     local window = TimsPrivateTestSuiteWindow
     local compact = TimsPrivateTestSuiteMinimized
-    local available = addon.GuidedTestsAvailable()
-    local list, step = CurrentStep()
-    local current = step ~= nil
-    local library = Provider()
-    local status = "Nothing new"
-    if not Provider() then
-        status = "Unavailable"
-    elseif definitions and finished then
-        local passed = 0
-        for _, testList in ipairs(definitions) do
-            local result = library.Diagnostics.releaseSuite.guidedTestLists[testList.id]
-            if ValidResult(result, addon.reviewId) then
-                passed = passed + result.passed
-            end
-        end
-        status = string.format("%d guided tests passed", passed)
-    elseif current then
-        local result = library.Diagnostics.releaseSuite.guidedTestLists[list.id]
-        if ValidResult(result, addon.reviewId) then
-            status = string.format("%d/%d passed", result.passed, result.total)
-        elseif type(result) == "table" and result.reviewId == addon.reviewId then
-            status = "Invalid result data"
-        end
-    end
-    window:GetNamedChild("GuidedResult"):SetText(status)
-    window:GetNamedChild("Guided"):SetEnabled(available)
+    local step = CurrentStep()
     local actions = step and step.actions or {}
     local canRun, canPass, canFail = false, false, false
     for _, action in ipairs(actions) do
@@ -96,12 +105,12 @@ local function UpdateControls()
         if action == "pass" then canPass = true end
         if action == "fail" then canFail = true end
     end
-    compact:GetNamedChild("FailureNote"):SetHidden(not current or not canFail)
-    compact:GetNamedChild("FailureNoteBackdrop"):SetHidden(not current or not canFail)
-    compact:GetNamedChild("Run"):SetHidden(not current or not canRun)
-    compact:GetNamedChild("Pass"):SetHidden(not current or not canPass)
-    compact:GetNamedChild("Fail"):SetHidden(not current or not canFail)
-    if not current then
+    compact:GetNamedChild("FailureNote"):SetHidden(not step or not canFail)
+    compact:GetNamedChild("FailureNoteBackdrop"):SetHidden(not step or not canFail)
+    compact:GetNamedChild("Run"):SetHidden(not step or not canRun)
+    compact:GetNamedChild("Pass"):SetHidden(not step or not canPass)
+    compact:GetNamedChild("Fail"):SetHidden(not step or not canFail)
+    if not step then
         compact:GetNamedChild("Title"):SetText(finished and "Guided tests complete" or "Tim's Private Test Suite")
         compact:GetNamedChild("Instructions"):SetText("")
         return
@@ -111,7 +120,7 @@ local function UpdateControls()
     compact:GetNamedChild("Fail"):SetEnabled(true)
     compact:GetNamedChild("Run"):SetText("Run")
     compact:GetNamedChild("Title"):SetText(string.format(
-        "List %d/%d - Test %d/%d: %s", listIndex, #definitions, stepIndex, #list.guidedTests, list.label))
+        "Test %d/%d: %s", stepIndex, #definitions.guidedTests, definitions.label))
     compact:GetNamedChild("Instructions"):SetText(actionMessage or step.label)
 end
 
@@ -128,121 +137,105 @@ local function Finish()
     if not TimsPrivateTestSuiteMinimized:IsControlHidden() then addon.ShowWindow() end
 end
 
-local function ValidArray(values, validate)
-    if type(values) ~= "table" then return false end
-    for position = 1, #values do
-        if not validate(values[position], position) then return false end
-    end
-    for position in pairs(values) do
-        if type(position) ~= "number" or position % 1 ~= 0 or position < 1 or position > #values then
-            return false
-        end
-    end
-    return true
-end
-
-local function ValidateDefinitions(entries)
-    if type(entries) ~= "table" or type(entries.guidedTestLists) ~= "table"
-        or type(entries.uiTriggers) ~= "table" then
-        return false, "The library returned malformed test entries."
-    end
-    local triggerIds = {}
-    if not ValidArray(entries.uiTriggers, function(trigger)
-        if type(trigger) ~= "table" or type(trigger.id) ~= "string" or trigger.id == ""
-            or type(trigger.label) ~= "string" or trigger.label == "" or triggerIds[trigger.id] then
-            return false
-        end
-        triggerIds[trigger.id] = true
-        return true
-    end) then
-        return false, "The library returned invalid UI-trigger definitions."
-    end
-    local lists, ids = entries.guidedTestLists, {}
-    if not ValidArray(lists, function(list)
-        if type(list) ~= "table" or type(list.id) ~= "string" or list.id == "unitTests"
-            or list.id == "" or ids[list.id] or type(list.label) ~= "string" or list.label == ""
-            or not ValidArray(list.guidedTests, function(step, position)
-                return type(step) == "table" and step.stepNumber == position
-                    and type(step.label) == "string" and step.label ~= ""
-                    and (step.triggerId == nil
-                        or (type(step.triggerId) == "string" and triggerIds[step.triggerId]))
-                    and ValidArray(step.actions, function(action)
-                        return action == "run" or action == "pass" or action == "fail"
-                    end) and #step.actions > 0
-            end) or #list.guidedTests == 0 then
-            return false
-        end
-        ids[list.id] = true
-        return true
-    end) then
-        return false, "The library returned an invalid guided-test list."
-    end
-    return true
-end
-
 local function StartCurrentStep()
-    local list, step = CurrentStep()
+    local step = CurrentStep()
     if not step then Finish(); return end
-    local library, provider = Provider()
-    assert(library ~= nil and provider ~= nil, "Guided test provider became unavailable")
-    local reviewId = addon.reviewId
-    local guidedTestId = list.id .. "." .. step.stepNumber
+    local context = Context()
+    assert(context and roundActive and addon.reviewId == context.report.reviewId,
+        "Guided test provider became unavailable")
+    local guidedTestId = definitions.id .. "." .. step.stepNumber
     attemptGeneration = attemptGeneration + 1
     local attempt = attemptGeneration
     actionMessage = nil
     TimsPrivateTestSuiteMinimized:GetNamedChild("FailureNote"):SetText("")
     addon.SetGuidedMode(true, true)
     UpdateControls()
-    local ok, failure = pcall(provider.TriggerTestStep, reviewId, guidedTestId)
-    if not ok and attempt == attemptGeneration and addon.reviewId == reviewId then
+    local ok, failure = pcall(context.provider.TriggerTestStep, addon.reviewId, guidedTestId)
+    if not ok and attempt == attemptGeneration and addon.reviewId == context.report.reviewId then
         actionMessage = "Could not start guided test: " .. tostring(failure)
         UpdateControls()
     end
 end
 
-function addon.GetGuidedTestState()
+function addon.StartGuidedTestList(listId)
+    local context = Context()
+    if not context or context.report.state ~= "in-progress" or not roundActive then
+        SetStatus("Start a review before running guided tests.")
+        return
+    end
+    local selected
+    for _, list in ipairs(context.entries.guidedTestLists) do
+        if list.id == listId then selected = list; break end
+    end
+    assert(selected ~= nil, "The selected guided-test list is not declared by its provider.")
+
+    definitions = selected
+    actionMessage = nil
+    finished = false
+    local result = context.suite.guidedTestLists[listId]
+    if result and result.reviewId == addon.reviewId then
+        assert(IsValidResult(result, selected), "The matching guided-test result is malformed.")
+        assert(result.nextStepNumber ~= nil,
+            "The matching in-progress guided-test result has no migrated cursor.")
+        stepIndex = result.nextStepNumber
+    else
+        stepIndex = 1
+    end
+    if stepIndex > #definitions.guidedTests then
+        finished = true
+        attemptGeneration = attemptGeneration + 1
+        addon.SetGuidedMode(false, true)
+        UpdateControls()
+        return
+    end
+    if not TimsPrivateTestSuiteWindow:IsControlHidden() then
+        addon.SetGuidedMode(false, true)
+    end
+    StartCurrentStep()
+end
+
+function addon.GetGuidedTestState(listId)
     return {
         advance = function(reviewId, guidedTestId)
-            if addon.reviewId ~= reviewId or not roundActive or finished then return false, false end
-            local list, step = CurrentStep()
-            if not step or guidedTestId ~= list.id .. "." .. step.stepNumber then return false, false end
-            local library = Provider()
-            if not library then return false, false end
-            local result = library.Diagnostics.releaseSuite.guidedTestLists[list.id]
-            if not ValidResult(result, reviewId)
-                or result.passed + #result.failures ~= step.stepNumber then
-                return false, false
-            end
-            local passedEntry = stepIndex == #list.guidedTests and result.passed == result.total
-            if stepIndex < #list.guidedTests then
-                stepIndex = stepIndex + 1
-            elseif listIndex < #definitions then
-                listIndex, stepIndex = listIndex + 1, 1
+            if addon.reviewId ~= reviewId or not roundActive then return false, false end
+            if not definitions or definitions.id ~= listId then return false, false end
+            local step = CurrentStep()
+            if not step or guidedTestId ~= listId .. "." .. step.stepNumber then return false, false end
+            local context = Context()
+            assert(context and context.report.reviewId == reviewId,
+                "The active guided-test context changed during a callback.")
+            local result = context.suite.guidedTestLists[listId]
+            assert(IsValidResult(result, definitions) and result.reviewId == reviewId
+                and result.nextStepNumber == step.stepNumber + 1,
+                "Provider completed a guided step with malformed results or cursor.")
+            local passedEntry = result.nextStepNumber == #definitions.guidedTests + 1
+                and result.passed == result.total and #result.failures == 0
+            if result.nextStepNumber <= #definitions.guidedTests then
+                stepIndex = result.nextStepNumber
+                StartCurrentStep()
             else
                 Finish()
-                return true, passedEntry
             end
-            StartCurrentStep()
             return true, passedEntry
         end,
     }
 end
 
 local function RunCurrent()
-    local list, step = CurrentStep()
+    local step = CurrentStep()
     if not step or not addon.reviewId then return end
     local hasRun = false
     for _, action in ipairs(step.actions) do
         if action == "run" then hasRun = true end
     end
     if not hasRun then return end
-    local _, provider = Provider()
-    assert(provider ~= nil, "Guided test provider became unavailable")
-    local guidedTestId = list.id .. "." .. step.stepNumber
+    local context = Context()
+    assert(context ~= nil, "Guided test provider became unavailable")
+    local guidedTestId = definitions.id .. "." .. step.stepNumber
     attemptGeneration = attemptGeneration + 1
     actionMessage = nil
     UpdateControls()
-    local ok, failure = pcall(provider.TriggerTestStep, addon.reviewId, guidedTestId)
+    local ok, failure = pcall(context.provider.TriggerTestStep, addon.reviewId, guidedTestId)
     if not ok then
         actionMessage = "Could not rerun guided test: " .. tostring(failure)
         UpdateControls()
@@ -250,68 +243,40 @@ local function RunCurrent()
 end
 
 local function CompleteTest(action)
-    local list, step = CurrentStep()
+    local step = CurrentStep()
     if not step or not addon.reviewId then return end
-    local _, provider = Provider()
-    assert(provider ~= nil, "Guided test provider became unavailable")
-    local guidedTestId = list.id .. "." .. step.stepNumber
+    local context = Context()
+    assert(context ~= nil, "Guided test provider became unavailable")
+    local guidedTestId = definitions.id .. "." .. step.stepNumber
+    local ok, accepted, reason
     if action == "pass" then
-        local accepted, reason = provider.onPass(addon.reviewId, guidedTestId)
-        if not accepted then
-            actionMessage = reason
-            UpdateControls()
-        end
+        ok, accepted, reason = pcall(context.provider.onPass, addon.reviewId, guidedTestId)
+    else
+        local text = TimsPrivateTestSuiteMinimized:GetNamedChild("FailureNote"):GetText()
+        ok, accepted, reason = pcall(context.provider.onFail, addon.reviewId, guidedTestId, text)
+    end
+    if not ok then
+        actionMessage = "Could not record guided-test outcome: " .. tostring(accepted)
+    elseif not accepted then
+        actionMessage = reason
+    else
         return
     end
-    local text = TimsPrivateTestSuiteMinimized:GetNamedChild("FailureNote"):GetText()
-    local accepted, reason = provider.onFail(addon.reviewId, guidedTestId, text)
-    if not accepted then
-        actionMessage = reason
-        UpdateControls()
-    end
+    UpdateControls()
 end
 
 function addon.SetReviewRoundActive(active)
     assert(type(active) == "boolean", "Review-round state must be boolean")
     if not active or definitions then addon.SetGuidedMode(false, true) end
     roundActive = active
-    definitions, listIndex, stepIndex = nil, nil, nil
+    definitions, stepIndex = nil, nil
     finished = false
     actionMessage = nil
     attemptGeneration = attemptGeneration + 1
     UpdateControls()
 end
 
-local function StartConfirmed()
-    if not addon.reviewId or not roundActive then
-        SetStatus("Start a review round before running guided tests.")
-        return
-    end
-    local library = Provider()
-    if not library then
-        SetStatus("Guided tests are unavailable in the loaded library.")
-        return
-    end
-    local entries = library.Diagnostics.releaseSuite.testEntries
-    local valid, failure = ValidateDefinitions(entries)
-    if not valid then
-        SetStatus(failure)
-        return
-    end
-    if #entries.guidedTestLists == 0 then
-        SetStatus("The library exposes no guided test lists.")
-        return
-    end
-    definitions = entries.guidedTestLists
-    listIndex, stepIndex = 1, 1
-    finished = false
-    StartCurrentStep()
-end
-
-function addon.InitializeGuidedTests(setupReady)
-    ready = setupReady
-    local window = TimsPrivateTestSuiteWindow
-    window:GetNamedChild("Guided"):SetHandler("OnClicked", StartConfirmed)
+function addon.InitializeGuidedTests()
     local compact = TimsPrivateTestSuiteMinimized
     compact:GetNamedChild("Run"):SetHandler("OnClicked", RunCurrent)
     compact:GetNamedChild("Pass"):SetHandler("OnClicked", function() CompleteTest("pass") end)

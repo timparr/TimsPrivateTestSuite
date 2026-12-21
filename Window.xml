@@ -6,10 +6,38 @@
                 <Button name="$(parent)Check" inherits="ZO_CheckButton">
                     <Anchor point="LEFT" />
                 </Button>
-                <Label name="$(parent)Label" font="ZoFontGame" verticalAlignment="CENTER">
+                <Label name="$(parent)Label" font="ZoFontGame" verticalAlignment="CENTER" mouseEnabled="true">
                     <Dimensions x="175" y="25" />
                     <Anchor point="LEFT" relativeTo="$(parent)Check" relativePoint="RIGHT" offsetX="5" />
+                    <OnMouseUp>
+                        if upInside then
+                            ZO_CheckButton_OnClicked(self:GetParent():GetNamedChild("Check"), button)
+                        end
+                    </OnMouseUp>
                 </Label>
+            </Controls>
+        </Control>
+        <Control name="TimsPrivateTestSuite_TestEntry" virtual="true">
+            <Dimensions x="190" y="34" />
+            <Controls>
+                <Button name="$(parent)Button" inherits="ZO_DefaultButton">
+                    <Dimensions x="104" y="30" />
+                    <Anchor point="LEFT" offsetY="-2" />
+                </Button>
+                <Label name="$(parent)Status" font="ZoFontGameSmall" verticalAlignment="CENTER"
+                       wrapMode="ELLIPSIS">
+                    <Dimensions x="78" y="30" />
+                    <Anchor point="LEFT" relativeTo="$(parent)Button" relativePoint="RIGHT" offsetX="5" />
+                </Label>
+            </Controls>
+        </Control>
+        <Control name="TimsPrivateTestSuite_UtilityEntry" virtual="true">
+            <Dimensions x="190" y="34" />
+            <Controls>
+                <Button name="$(parent)Button" inherits="ZO_DefaultButton">
+                    <Dimensions x="180" y="30" />
+                    <Anchor point="LEFT" offsetY="-2" />
+                </Button>
             </Controls>
         </Control>
         <TopLevelControl name="TimsPrivateTestSuiteWindow" hidden="true" movable="true" mouseEnabled="true" clampedToScreen="true">
@@ -24,11 +52,18 @@
                     <Anchor point="TOPLEFT" offsetX="18" offsetY="14" />
                 </Label>
                 <Button name="$(parent)KeepCursor" inherits="ZO_CheckButton">
-                    <Anchor point="TOPRIGHT" offsetX="-310" offsetY="12" />
+                    <Anchor point="TOPLEFT" offsetX="18" offsetY="58" />
                 </Button>
                 <Label name="$(parent)KeepCursorLabel" font="ZoFontGame" text="Keep cursor mode" verticalAlignment="CENTER">
                     <Anchor point="LEFT" relativeTo="$(parent)KeepCursor" relativePoint="RIGHT" offsetX="5" />
                 </Label>
+                <Label name="$(parent)TargetLabel" font="ZoFontGame" text="Test target" verticalAlignment="CENTER">
+                    <Anchor point="RIGHT" relativeTo="$(parent)TargetDropdown" relativePoint="LEFT" offsetX="-6" />
+                </Label>
+                <Control name="$(parent)TargetDropdown" inherits="ZO_ComboBox">
+                    <Dimensions x="185" y="26" />
+                    <Anchor point="TOPRIGHT" offsetX="-18" offsetY="58" />
+                </Control>
                 <Button name="$(parent)Minimize" inherits="ZO_DefaultButton" text="Minimise">
                     <Dimensions x="100" y="30" />
                     <Anchor point="TOPRIGHT" offsetX="-55" offsetY="10" />
@@ -38,62 +73,59 @@
                 </Button>
                 <Texture name="$(parent)TopDivider" textureFile="EsoUI/Art/Miscellaneous/white.dds" color="FFFFFF" alpha="0.6">
                     <Dimensions x="624" y="2" />
-                    <Anchor point="TOPLEFT" offsetX="18" offsetY="54" />
+                    <Anchor point="TOPLEFT" offsetX="18" offsetY="92" />
                 </Texture>
                 <Label name="$(parent)SetupHeading" font="ZoFontGameBold" text="My addons">
-                    <Anchor point="TOPLEFT" offsetX="18" offsetY="70" />
+                    <Anchor point="TOPLEFT" offsetX="18" offsetY="105" />
                 </Label>
                 <Label name="$(parent)OtherHeading" font="ZoFontGameBold" text="Other addons">
-                    <Anchor point="TOPLEFT" offsetX="230" offsetY="70" />
+                    <Anchor point="TOPLEFT" offsetX="230" offsetY="105" />
                 </Label>
                 <Label name="$(parent)TestsHeading" font="ZoFontGameBold" text="Tests">
-                    <Anchor point="TOPLEFT" offsetX="450" offsetY="70" />
+                    <Anchor point="TOPLEFT" offsetX="450" offsetY="105" />
                 </Label>
                 <Control name="$(parent)OwnList">
                     <Dimensions x="205" y="360" />
-                    <Anchor point="TOPLEFT" offsetX="18" offsetY="100" />
+                    <Anchor point="TOPLEFT" offsetX="18" offsetY="135" />
                 </Control>
                 <Control name="$(parent)OtherList">
                     <Dimensions x="205" y="360" />
-                    <Anchor point="TOPLEFT" offsetX="230" offsetY="100" />
+                    <Anchor point="TOPLEFT" offsetX="230" offsetY="135" />
                 </Control>
-                <Label name="$(parent)AutoIncluded" font="ZoFontGameSmall" text="LibTimsUtilities is included by the tester.">
+                <Label name="$(parent)AutoIncluded" font="ZoFontGameSmall" text="Gold labels indicate pending changes.">
                     <Dimensions x="195" y="50" />
-                    <Anchor point="TOPLEFT" offsetX="18" offsetY="300" />
+                    <Anchor point="TOPLEFT" offsetX="18" offsetY="335" />
                 </Label>
                 <Texture name="$(parent)ColumnDivider" textureFile="EsoUI/Art/Miscellaneous/white.dds" color="FFFFFF" alpha="0.6">
                     <Dimensions x="2" y="400" />
-                    <Anchor point="TOPLEFT" offsetX="438" offsetY="70" />
+                    <Anchor point="TOPLEFT" offsetX="438" offsetY="105" />
                 </Texture>
-                <Button name="$(parent)Picker" inherits="ZO_DefaultButton" text="Test Picker">
+                <Label name="$(parent)TargetName" font="ZoFontGameSmall">
+                    <Dimensions x="190" y="20" />
+                    <Anchor point="TOPLEFT" offsetX="450" offsetY="132" />
+                </Label>
+                <Button name="$(parent)StartRound" inherits="ZO_DefaultButton" text="Start Review" hidden="true">
                     <Dimensions x="180" y="32" />
-                    <Anchor point="TOPLEFT" offsetX="450" offsetY="142" />
+                    <Anchor point="TOPLEFT" offsetX="450" offsetY="190" />
                 </Button>
-                <Button name="$(parent)StartRound" inherits="ZO_DefaultButton" text="Start Review Round">
-                    <Dimensions x="180" y="32" />
-                    <Anchor point="TOPLEFT" offsetX="450" offsetY="100" />
-                </Button>
-                <Label name="$(parent)TestConfirmation" font="ZoFontGameSmall" wrapMode="TEXT_WRAP_MODE_WORD"
-                       text="Start a round before running unit or guided tests.">
-                    <Dimensions x="185" y="52" />
-                    <Anchor point="TOPLEFT" relativeTo="$(parent)Picker" relativePoint="BOTTOMLEFT" offsetY="8" />
+                <Label name="$(parent)TargetStatus" font="ZoFontGameSmall" wrapMode="TEXT_WRAP_MODE_WORD">
+                    <Dimensions x="190" y="30" />
+                    <Anchor point="TOPLEFT" relativeTo="$(parent)TargetName" relativePoint="BOTTOMLEFT" offsetY="2" />
                 </Label>
-                <Button name="$(parent)UnitTests" inherits="ZO_DefaultButton" text="Unit Tests">
-                    <Dimensions x="100" y="32" />
-                    <Anchor point="TOPLEFT" relativeTo="$(parent)TestConfirmation" relativePoint="BOTTOMLEFT" offsetY="6" />
-                </Button>
-                <Label name="$(parent)UnitResult" font="ZoFontGameSmall" verticalAlignment="CENTER">
-                    <Dimensions x="90" y="32" />
-                    <Anchor point="LEFT" relativeTo="$(parent)UnitTests" relativePoint="RIGHT" offsetX="6" />
+                <Label name="$(parent)TestSectionHeading" font="ZoFontGameBold" text="Tests" hidden="true">
+                    <Anchor point="TOPLEFT" offsetX="450" offsetY="230" />
                 </Label>
-                <Button name="$(parent)Guided" inherits="ZO_DefaultButton" text="Guided Tests">
-                    <Dimensions x="100" y="32" />
-                    <Anchor point="TOPLEFT" relativeTo="$(parent)UnitTests" relativePoint="BOTTOMLEFT" offsetY="8" />
-                </Button>
-                <Label name="$(parent)GuidedResult" font="ZoFontGameSmall" verticalAlignment="CENTER">
-                    <Dimensions x="90" y="32" />
-                    <Anchor point="LEFT" relativeTo="$(parent)Guided" relativePoint="RIGHT" offsetX="6" />
+                <Control name="$(parent)TestsList" hidden="true">
+                    <Dimensions x="190" y="102" />
+                    <Anchor point="TOPLEFT" offsetX="450" offsetY="255" />
+                </Control>
+                <Label name="$(parent)UtilitiesHeading" font="ZoFontGameBold" text="Utilities" hidden="true">
+                    <Anchor point="TOPLEFT" relativeTo="$(parent)TestsList" relativePoint="BOTTOMLEFT" offsetY="16" />
                 </Label>
+                <Control name="$(parent)UtilitiesList" hidden="true">
+                    <Dimensions x="190" y="68" />
+                    <Anchor point="TOPLEFT" relativeTo="$(parent)UtilitiesHeading" relativePoint="BOTTOMLEFT" offsetY="6" />
+                </Control>
                 <Texture name="$(parent)BottomDivider" textureFile="EsoUI/Art/Miscellaneous/white.dds" color="FFFFFF" alpha="0.6">
                     <Dimensions x="624" y="2" />
                     <Anchor point="TOPLEFT" offsetX="18" offsetY="500" />

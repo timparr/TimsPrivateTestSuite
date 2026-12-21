@@ -65,6 +65,15 @@ end
 
 local function OnPlayerActivated(_, initial)
     EVENT_MANAGER:UnregisterForEvent(addon.Name, EVENT_PLAYER_ACTIVATED)
+    if setupReady then
+        local ok, failure = pcall(addon.ActivateSetupActions)
+        if not ok then
+            setupReady = false
+            setupError = "TimsPrivateTestSuite: failed to capture startup addon state: " .. tostring(failure)
+            d(setupError)
+            TimsPrivateTestSuiteWindow:GetNamedChild("Finished"):SetEnabled(false)
+        end
+    end
     addon.ShowWindow()
     if setupReady then addon.ResumeFinished(initial) end
 end
@@ -91,9 +100,8 @@ local function OnAddonLoaded(eventCode, name)
     TimsPrivateTestSuiteMinimized:GetNamedChild("Expand"):SetHandler("OnClicked", ShowFullWindow)
     TimsPrivateTestSuiteMinimized:GetNamedChild("Close"):SetHandler("OnClicked", CloseWindow)
     setupReady, setupError = addon.InitializeSetupActions()
-    addon.InitializeGuidedTests(setupReady)
-    addon.InitializeLibraryTests()
-    addon.RefreshLibraryTests()
+    addon.InitializeGuidedTests()
+    addon.InitializeLibraryTests(setupReady, setupError)
     if setupError then TimsPrivateTestSuiteWindow:GetNamedChild("Result"):SetText(setupError) end
     SLASH_COMMANDS["/tptest"] = addon.ShowWindow
     EVENT_MANAGER:RegisterForEvent(addon.Name, EVENT_PLAYER_ACTIVATED, OnPlayerActivated)

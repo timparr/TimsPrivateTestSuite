@@ -7,7 +7,7 @@ addon.SetupProfiles = {
         { name = "FlobotsBlameGame", label = "Flobot's Blame Game" },
         { name = "LibTimsUtilities", label = "LibTimsUtilities" },
         { name = "AssistantsAndMore", label = "AssistantsAndMore", unbuilt = true },
-        { name = "QuestingTools", label = "QuestingTools", unbuilt = true },
+        { name = "QuestBlocker", label = "QuestBlocker" },
         { name = "TimCollectibles", label = "TimCollectibles" },
     },
     other = {

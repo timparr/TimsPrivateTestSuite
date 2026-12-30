@@ -3,6 +3,7 @@ local addon = TimsPrivateTestSuite
 addon.SetupProfiles = {
     own = {
         { name = "InventoryCompanion", label = "InventoryCompanion" },
+        { name = "InventoryCompanionTests", label = "InventoryCompanion tests" },
         { name = "AutoNomNom", label = "AutoNomNom" },
         { name = "FlobotsBlameGame", label = "Flobot's Blame Game" },
         { name = "LibTimsUtilities", label = "LibTimsUtilities" },

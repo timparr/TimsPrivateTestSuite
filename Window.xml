@@ -92,10 +92,6 @@
                     <Dimensions x="205" y="360" />
                     <Anchor point="TOPLEFT" offsetX="230" offsetY="135" />
                 </Control>
-                <Label name="$(parent)AutoIncluded" font="ZoFontGameSmall" text="Gold labels indicate pending changes.">
-                    <Dimensions x="195" y="50" />
-                    <Anchor point="TOPLEFT" offsetX="18" offsetY="335" />
-                </Label>
                 <Texture name="$(parent)ColumnDivider" textureFile="EsoUI/Art/Miscellaneous/white.dds" color="FFFFFF" alpha="0.6">
                     <Dimensions x="2" y="400" />
                     <Anchor point="TOPLEFT" offsetX="438" offsetY="105" />
